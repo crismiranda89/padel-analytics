@@ -1,0 +1,13 @@
+*.mp4
+*.mov
+*.wav
+*.jpg
+*.png
+*.pt
+work/
+review/
+deliver/
+short/
+venv/
+__pycache__/
+.DS_Store
