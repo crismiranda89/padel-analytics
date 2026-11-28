@@ -4,7 +4,7 @@
   narrowing as the ball travels; restarts at every hit / bounce / wall (direction change).
 - 4K zoom inset, and AI processing speed (zoom tracker; with and without 4K decoding)."""
 import json, subprocess, sys, cv2, numpy as np
-import ballistic as BL
+import ballistic as BL, court_box as CB
 T0, T1 = int(sys.argv[1]), int(sys.argv[2]); FPS = 60
 z = {int(k): v for k, v in json.load(open(f"work/zoomtrack_{T0}_{T1}.json")).items()}
 tm = {int(k): v for k, v in json.load(open(f"work/zoomtrack_{T0}_{T1}_timing.json")).items()}
@@ -15,6 +15,10 @@ NAME = {"K": "original tracker", "D": "found in 4K zoom", "H": "seen in hand", "
 PRED = (0, 140, 255)
 FITS = {int(k): (np.array(v[0]), np.array(v[1]), v[2], v[3]) for k, v in json.load(open(f'work/zoomtrack_{T0}_{T1}_fits.json')).items()}
 FR = BL.Frames(T0 * FPS, T1 * FPS); last_seen = -999
+import os
+SV = json.load(open(f"work/serves_naive_{T0}_{T1}.json")) if os.path.exists(f"work/serves_naive_{T0}_{T1}.json") else []
+NM = {"far_L": "far-left player", "far_R": "far-right player", "near_green": "near player (green)", "near_black": "near player (black)"}
+seen_n = 0
 
 def fit(fl, k):
     t = np.array([p[0] for p in fl], float); x = np.array([p[1] for p in fl]); y = np.array([p[2] for p in fl]); n = len(fl)
@@ -36,6 +40,8 @@ while True:
     if len(b) < n4: break
     f4 = np.frombuffer(b, np.uint8).reshape(2160, 3840, 3)
     f = cv2.resize(f4, (1920, 1080), interpolation=cv2.INTER_AREA)
+    Hh = FR.H(i)
+    if Hh is not None: CB.draw(f, BL.project, np.linalg.inv(Hh), thick=1, depth=BL.cam_depth)
     c = cam[i]
     trail = [(x + c["dx"], y + c["dy"], j, k) for x, y, j, k in trail if i - j < 30]
     fl = [(j, x + c["dx"], y + c["dy"]) for j, x, y in fl]
@@ -101,5 +107,13 @@ while True:
     cv2.putText(f, "AI processing speed (zoom tracker)", (1492, 28), cv2.FONT_HERSHEY_DUPLEX, 0.55, (200, 200, 200), 1, cv2.LINE_AA)
     cv2.putText(f, f"tracking: {1000 / max(tmm, 0.05):5.0f} fps", (1492, 58), cv2.FONT_HERSHEY_DUPLEX, 0.75, (120, 255, 120), 1, cv2.LINE_AA)
     cv2.putText(f, f"with 4K decode: {1000 / max(dm + tmm, 0.05):4.0f} fps   (video 60)", (1492, 88), cv2.FONT_HERSHEY_DUPLEX, 0.6, (230, 230, 230), 1, cv2.LINE_AA)
+    if v and v[2] in "KDH": seen_n += 1
+    n_ = i - T0 * FPS + 1
+    cv2.putText(f, f"ball seen: {100 * seen_n / n_:4.0f}% of frames so far", (14, 190), cv2.FONT_HERSHEY_DUPLEX, 0.6, (120, 255, 120), 1, cv2.LINE_AA)
+    for sv in SV:
+        if 0 <= i - sv["i"] < 150:
+            txt = f"SERVE  {sv['team']} team  -  {NM.get(sv['slot'], sv['slot'])}, {'right' if sv['side'] == 'R' else 'left'} side"
+            cv2.rectangle(f, (560, 960), (1360, 1020), (20, 20, 20), -1); cv2.rectangle(f, (560, 960), (1360, 1020), (0, 220, 255), 2)
+            cv2.putText(f, txt, (580, 1000), cv2.FONT_HERSHEY_DUPLEX, 0.85, (0, 220, 255), 2, cv2.LINE_AA)
     wp.stdin.write(f.tobytes()); i += 1
 wp.stdin.close(); wp.wait(); print("done", i - T0 * FPS)
