@@ -1,6 +1,6 @@
 """Predict-then-zoom ball tracker (gap filler), v3: 3D gravity flight model (calibrated, camera-motion compensated) drives the zoom search.
 
-Idea (design notes): we know where the ball was; predict where it should be next
+Idea (owner, 2026-11-28): we know where the ball was; predict where it should be next
 (previous trajectory + camera motion), zoom into the 4K frame around that spot and confirm it
 there with a *relative* test (yellower than its own surroundings + moving), which is far looser
 than the global colour threshold but safe because we only look where the ball should be.

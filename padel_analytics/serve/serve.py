@@ -17,7 +17,8 @@ TEAM = {"near": ("near_green", "near_black"), "far": ("far_L", "far_R")}
 HB = {}
 for l in open("work/players.jsonl"):
     r = json.loads(l); HB[r["i"]] = {k: v[3] - v[1] for k, v in r["s"].items()}
-ks = sorted(P)
+START = 60 * FPS   # camera handheld before ~60 s; 3D only on the stable part
+ks = sorted(k for k in P if k >= START)
 # median-smooth positions over 5 samples (0.5 s)
 S = {}
 for n, i in enumerate(ks):
@@ -31,30 +32,25 @@ def depth(team, p): return -p[1] if team == "near" else p[1]
 def side(team, p): return ("R" if p[0] > 5 else "L") if team == "near" else ("R" if p[0] < 5 else "L")
 
 def formation(row, hb):
-    """-> (team, server_slot, receiver_slot, score) or None.
-    Near team: metres (well calibrated). Far team: depth from box size only (far-side metres are not reliable
-    yet): the deeper far player is the smaller one in the picture."""
-    best = None
+    """-> (team, server_slot, receiver_slot, score) or None. Uses whoever is visible: the near players are often
+    out of frame (one is usually behind the camera when the near team serves)."""
     fl, fr = "far_L", "far_R"
-    far_ok = fl in hb and fr in hb and fl in row and fr in row
-    if far_ok:
-        deep_far = fl if hb[fl] < hb[fr] else fr; net_far = fr if deep_far == fl else fl
-        ratio = hb[net_far] / hb[deep_far]
-    # near team serving: server deep, partner at the net, far receiver = deeper far player on the diagonal
-    for s_ in ("near_green", "near_black"):
-        pt = "near_black" if s_ == "near_green" else "near_green"
-        if s_ in row and pt in row and far_ok:
-            ds, dp = -row[s_][1], -row[pt][1]
-            if 7.2 <= ds <= 11.5 and dp <= 5.0 and (row[s_][0] - 5) * (row[deep_far][0] - 5) < 0 and ratio >= 1.1:
-                sc = ds - dp
-                if best is None or sc > best[3]: best = ("near", s_, deep_far, sc)
-    # far team serving: one far player clearly deeper (smaller), receiver = near player deep on the diagonal
-    if far_ok and ratio >= 1.3:
-        for r_ in ("near_green", "near_black"):
-            if r_ in row and -row[r_][1] >= 6.0 and (row[deep_far][0] - 5) * (row[r_][0] - 5) < 0:
-                sc = 5 * (ratio - 1)
-                if best is None or sc > best[3]: best = ("far", deep_far, r_, sc)
-    return best
+    if fl not in row or fr not in row: return None
+    deep_far = fl if row[fl][1] > row[fr][1] else fr; net_far = fr if deep_far == fl else fl
+    dd, dn = row[deep_far][1], row[net_far][1]
+    near = [k for k in ("near_green", "near_black") if k in row]
+    # far team serves: one far player deep (behind the service line), partner at the net
+    if 7.2 <= dd <= 10.5 and dn <= 5.0:
+        rec = [k for k in near if -row[k][1] >= 6.0 and (row[deep_far][0] - 5) * (row[k][0] - 5) < 0]
+        if near and not rec and all(-row[k][1] < 5.0 for k in near): return None   # near pair both at the net: rally
+        return ("far", deep_far, rec[0] if rec else "?", dd - dn)
+    # near team serves: both far players back (receiver deep, partner mid/back), a visible near player at the net
+    if dd >= 7.0 and dn >= 5.5:
+        netn = [k for k in near if -row[k][1] <= 5.0]; deepn = [k for k in near if 7.2 <= -row[k][1] <= 11.5]
+        if netn:
+            srv = deepn[0] if deepn else ("near_black" if netn[0] == "near_green" else "near_green")
+            return ("near", srv, deep_far, dd - 5)
+    return None
 
 segs = []; cur = None; miss = 0
 for i in ks:
@@ -73,8 +69,13 @@ for g in segs:
     if (g["b"] - g["a"]) / FPS < 0.8: continue                      # must hold the formation for a moment
     i = g["b"]; row = S[i]
     if serves and i - serves[-1]["i"] < 4 * FPS and serves[-1]["team"] == g["team"]: continue   # same wait, re-detected
-    serves.append({"i": i, "t": round(i / FPS, 2), "team": g["team"], "server": g["server"], "name": NAMES[g["server"]],
-                   "side": side(g["team"], row[g["server"]]), "pos": [round(float(v), 1) for v in row[g["server"]]],
+    srv = g["server"]
+    if srv in row: sd = side(g["team"], row[srv]); pos = [round(float(v), 1) for v in row[srv]]
+    else:                                   # server not in frame: the receiver stands on the diagonal
+        rx = row[g["recv"]][0] if g["recv"] in row else 5
+        sd = ("R" if rx < 5 else "L"); pos = None
+    serves.append({"i": i, "t": round(i / FPS, 2), "team": g["team"], "server": srv, "name": NAMES.get(srv, srv),
+                   "side": sd, "pos": pos,
                    "hold_s": round((g["b"] - g["a"]) / FPS, 1)})
 # group into games by serving team; padel checks
 games = []; flags = []

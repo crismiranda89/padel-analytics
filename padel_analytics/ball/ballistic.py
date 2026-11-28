@@ -51,6 +51,10 @@ class Frames:
 def project(X):
     q, _ = cv2.projectPoints(np.asarray(X, float).reshape(-1, 1, 3), RV, TV, K, D); return q.reshape(-1, 2)
 
+def cam_depth(X):
+    """distance in front of the reference camera (m) for 3D points"""
+    Rm, _ = cv2.Rodrigues(RV); return (np.asarray(X, float).reshape(-1, 3) @ Rm.T + TV.ravel())[:, 2]
+
 def ray_at_height(u, v, z):
     """court point on the camera ray through ref pixel (u,v) at height z"""
     Rm, _ = cv2.Rodrigues(RV); Cw = (-Rm.T @ TV).ravel()

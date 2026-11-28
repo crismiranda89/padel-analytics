@@ -14,5 +14,6 @@ $R ball/ball_events.py work && $R players/hit_pose.py work         # hits / boun
 $R players/players.py work && $R players/rackets.py work           # 4 player slots, rackets
 $R video/render.py work review/annotated_full_1080.mp4
 # court calibration + 3D ball (edit the court marks in camera/calib.py for a new venue first)
+$R camera/floor_edge.py
 $R camera/calib.py
 $R players/court_pos.py
